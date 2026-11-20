@@ -153,6 +153,11 @@ def _known_terms(data: dict[str, Any], extra: list[str]) -> list[str]:
     return list(dict.fromkeys(t for t in terms if t.strip()))
 
 
+def _line_key(text: str) -> str:
+    """Whitespace- and case-insensitive key for comparing a line's wording."""
+    return " ".join(text.split()).casefold()
+
+
 def _problems(
     path: str, findings: list[WritingFinding], critic: dict[str, dict[str, Any]]
 ) -> list[str]:
@@ -175,12 +180,17 @@ async def run_writing_loop(
     known_terms: list[str] | None = None,
     progress: dict[str, str] | None = None,
     raise_errors: bool = False,
+    keep_original_lines: dict[str, Any] | None = None,
 ) -> WritingLoopResult:
     """Critique ``data`` and rewrite the lines with hard findings once.
 
     By default a failed AI call never fails the caller: the loop keeps the
     data it had and reports what the code rules found. ``raise_errors`` makes
     the failure propagate instead (the standalone action reports it).
+
+    ``keep_original_lines`` is the candidate's source resume: a line whose text
+    still matches one of its lines is the candidate's own wording, so it gets a
+    critic note but is never rewritten.
     """
     current = copy.deepcopy(data)
     findings = check_writing(current, language)
@@ -198,6 +208,11 @@ async def run_writing_loop(
 
     targets: list[tuple[str, str, list[str]]] = []
     texts = dict(iter_writing_units(current))
+    own_lines = (
+        {_line_key(text) for _, text in iter_writing_units(keep_original_lines)}
+        if keep_original_lines
+        else set()
+    )
     candidate_paths = hard_paths(findings) + [
         path
         for path, item in critic.items()
@@ -205,7 +220,7 @@ async def run_writing_loop(
     ]
     for path in list(dict.fromkeys(candidate_paths))[:MAX_LINES]:
         problems = _problems(path, findings, critic)
-        if problems and path in texts:
+        if problems and path in texts and _line_key(texts[path]) not in own_lines:
             targets.append((path, texts[path], problems))
 
     rewritten: list[str] = []

@@ -560,11 +560,26 @@ Output the title only, nothing else."""
 
 # Diff-based improvement: outputs targeted changes instead of full resume
 
+# Full tailor and Heavy rewrite restate the whole resume in the job's language.
+# Light nudge and Keyword enhance don't: they keep the candidate's own wording
+# and touch only the lines where a job keyword already fits.
+DIFF_REFRAME_INSTRUCTION = (
+    "By DEFAULT, scan the summary and every work, project, and education description "
+    "for content that already demonstrates a job-description keyword or skill, and "
+    "reframe that text using the job description's terminology where it is not already "
+    "phrased that way (leave content that already aligns well), while preserving the "
+    "candidate's actual accomplishment. Do NOT add new work, metrics, or "
+    "responsibilities; only restate existing content in the JD's language, and verify "
+    "every reframe stays factually accurate."
+)
+
 DIFF_STRATEGY_INSTRUCTIONS = {
     "nudge": "Make minimal edits. Only rephrase where there is a clear match. Do not add new bullet points.",
     "keywords": "Weave in relevant keywords where evidence already exists. You may rephrase bullets but do not add new ones.",
-    "full": "Make targeted adjustments. You may rephrase bullets, add verified JD skills, and add new bullets that elaborate on existing work, but do not invent new responsibilities.",
-    "heavy": 'Heavy rewrite. Rewrite every bullet as Challenge, Action, Result and rewrite the summary from scratch, keeping every fact of each original. You may reorder the bullets within an entry (action "reorder" on its description path) so the strongest evidence comes first. Do not add or append bullets and do not invent responsibilities, tools or metrics.',
+    "full": "Make targeted adjustments. You may rephrase bullets, add verified JD skills, and add new bullets that elaborate on existing work, but do not invent new responsibilities. "
+    + DIFF_REFRAME_INSTRUCTION,
+    "heavy": 'Heavy rewrite. Rewrite every bullet as Challenge, Action, Result and rewrite the summary from scratch, keeping every fact of each original. You may reorder the bullets within an entry (action "reorder" on its description path) so the strongest evidence comes first. Do not add or append bullets and do not invent responsibilities, tools or metrics. '
+    + DIFF_REFRAME_INSTRUCTION,
 }
 
 # Appended to the strategy rule when the harness already chose the bullets (bullet selection).
@@ -648,7 +663,7 @@ RULES:
 8. Do not use em dash characters
 9. Keep changes minimal and targeted; do not rewrite content that already aligns well
 10. Exception to rule 2: you may add a skill only if it appears in the verified skill targets below
-11. By DEFAULT, scan the summary and every work, project, and education description for content that already demonstrates a job-description keyword or skill, and reframe that text using the job description's terminology where it is not already phrased that way (per rule 9, leave content that already aligns well), while preserving the candidate's actual accomplishment. Do NOT add new work, metrics, or responsibilities; only restate existing content in the JD's language, and verify every reframe stays factually accurate.
+11. Keep the candidate's own voice and wording. Unless the strategy in rule 4 says otherwise, leave a line unchanged when it gains no job keyword; never swap plain words for corporate jargon.
 12. Preserve original capitalization, especially for proper nouns, technical terms (e.g., REST, API, AWS), and acronyms. Do not change the casing of words that were capitalized in the original.
 
 PATHS you can target:

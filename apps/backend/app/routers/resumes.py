@@ -1548,7 +1548,7 @@ async def _improve_preview_flow(
                 master_resume=master_data,
                 job_description=job["content"],
                 job_keywords=job_keywords,
-                config=RefinementConfig(),
+                config=_refinement_config(prompt_id),
                 fixed_row_sections=fixed_row_sections,
             )
             improved_data = refinement_result.refined_data
@@ -1567,7 +1567,7 @@ async def _improve_preview_flow(
             response_warnings.append(REFINEMENT_FAILED_WARNING)
 
     improved_data, writing = await _run_tailor_writing_loop(
-        improved_data, language, prompt_id, progress
+        improved_data, language, prompt_id, progress, original_resume_data
     )
 
     if original_resume_data:
@@ -1673,14 +1673,22 @@ async def _improve_preview_flow(
     )
 
 
+def _refinement_config(prompt_id: str) -> RefinementConfig:
+    """Light nudge skips keyword injection: that pass is a whole-resume rewrite."""
+    return RefinementConfig(enable_keyword_injection=prompt_id != "nudge")
+
+
 async def _run_tailor_writing_loop(
     improved_data: dict[str, Any],
     language: str,
     prompt_id: str,
     progress: dict[str, str] | None = None,
+    original_data: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], WritingReport | None]:
     """Critique the tailored resume; rewrite hard findings unless Light nudge.
 
+    Outside Heavy rewrite, lines still worded exactly as in ``original_data``
+    (the candidate's own) are critiqued but never rewritten.
     A failure keeps the tailored resume as it was (the report is then None).
     """
     try:
@@ -1690,6 +1698,7 @@ async def _run_tailor_writing_loop(
             rewrite=prompt_id != "nudge",
             heavy=prompt_id == "heavy",
             progress=progress,
+            keep_original_lines=original_data if prompt_id != "heavy" else None,
         )
         return loop.data, loop.report
     except (AIOperationDeadlineExceeded, PromptSizeError):
@@ -2179,7 +2188,7 @@ async def execute_tailoring_pipeline(
                 master_resume=master_data,
                 job_description=job["content"],
                 job_keywords=job_keywords,
-                config=RefinementConfig(),
+                config=_refinement_config(effective_prompt_id),
             )
             improved_data = refinement_result.refined_data
             refinement_stats = refinement_result.to_stats(initial_match)
@@ -2197,7 +2206,10 @@ async def execute_tailoring_pipeline(
             response_warnings.append(REFINEMENT_FAILED_WARNING)
 
     improved_data, _writing = await _run_tailor_writing_loop(
-        improved_data, language, effective_prompt_id
+        improved_data,
+        language,
+        effective_prompt_id,
+        original_data=original_resume_data,
     )
 
     if original_resume_data:

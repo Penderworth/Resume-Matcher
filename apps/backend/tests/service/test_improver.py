@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.llm import FALLBACK_MAX_TOKENS, LLMConfig
+from app.prompts.templates import DIFF_STRATEGY_INSTRUCTIONS
 from app.services.improver import (
     extract_job_keywords,
     generate_resume_diffs,
@@ -292,12 +293,7 @@ class TestGenerateResumeDiffs:
                 "Make minimal edits. Only rephrase where there is a clear match. "
                 "Do not add new bullet points.",
             ),
-            (
-                "full",
-                "Make targeted adjustments. You may rephrase bullets, add verified JD skills, "
-                "and add new bullets that elaborate on existing work, but do not invent new "
-                "responsibilities.",
-            ),
+            ("full", DIFF_STRATEGY_INSTRUCTIONS["full"]),
         ],
     )
     @patch("app.services.improver.complete_json", new_callable=AsyncMock)
@@ -344,9 +340,7 @@ class TestGenerateResumeDiffs:
         )
         prompt = mock_llm.call_args.kwargs.get("prompt") or mock_llm.call_args.args[0]
         assert (
-            "4. Make targeted adjustments. You may rephrase bullets, add verified JD skills, "
-            "and add new bullets that elaborate on existing work, but do not invent new "
-            "responsibilities.\n5. Each change MUST include"
+            f"4. {DIFF_STRATEGY_INSTRUCTIONS['full']}\n5. Each change MUST include"
         ) in prompt
         assert "already chosen" not in prompt
 

@@ -118,6 +118,7 @@ async def _preview(
 async def test_preview_rewrites_weak_bullet_and_confirm_accepts_it(
     isolated_db: Any, sample_resume: dict[str, Any]
 ) -> None:
+    # Heavy rewrite is the one mode that rewrites the candidate's own lines.
     resume_id, job_id = await _master_and_job(sample_resume)
     llm = AsyncMock(
         side_effect=[
@@ -135,7 +136,7 @@ async def test_preview_rewrites_weak_bullet_and_confirm_accepts_it(
             },
         ]
     )
-    data = await _preview(resume_id, job_id, llm)
+    data = await _preview(resume_id, job_id, llm, prompt_id="heavy")
 
     assert data["resume_preview"]["workExperience"][0]["description"][1] == REWRITE
     writing = data["writing"]
@@ -182,6 +183,33 @@ async def test_light_nudge_critiques_without_rewriting(
     )
     data = await _preview(resume_id, job_id, llm, prompt_id="nudge")
 
+    assert llm.await_count == 1
+    assert data["resume_preview"]["workExperience"][0]["description"][1] == WEAK
+    assert data["writing"]["rewritten_paths"] == []
+    assert [n["note"] for n in data["writing"]["critic_notes"]] == [
+        "Say what the migration changed."
+    ]
+
+
+async def test_keyword_enhance_keeps_the_candidates_own_bullet(
+    isolated_db: Any, sample_resume: dict[str, Any]
+) -> None:
+    resume_id, job_id = await _master_and_job(sample_resume)
+    llm = AsyncMock(
+        return_value={
+            "bullets": [
+                {
+                    "path": "workExperience[0].description[1]",
+                    "no_outcome": True,
+                    "weak_opener": True,
+                    "note": "Say what the migration changed.",
+                }
+            ]
+        }
+    )
+    data = await _preview(resume_id, job_id, llm, prompt_id="keywords")
+
+    # The line is still the candidate's wording, so it is critiqued, not rewritten.
     assert llm.await_count == 1
     assert data["resume_preview"]["workExperience"][0]["description"][1] == WEAK
     assert data["writing"]["rewritten_paths"] == []

@@ -13,6 +13,7 @@ from app.services.refiner import (
     count_retained_keywords,
     fix_alignment_violations,
     job_keyword_terms,
+    keep_lines_without_new_keywords,
     refine_resume,
     remove_ai_phrases,
     validate_master_alignment,
@@ -218,12 +219,13 @@ class TestRemoveAiPhrases:
 
     def test_protects_jd_phrases(self, sample_resume):
         data = copy.deepcopy(sample_resume)
-        data["summary"] = "Built robust microservices"
-        # "robust" is in the blacklist, but if it's in JD, it should be protected
+        data["summary"] = "Built cutting-edge microservices"
+        # "cutting-edge" is in the blacklist, but if it's in JD, it is protected
         cleaned, removed = remove_ai_phrases(
-            data, job_description="We need robust solutions"
+            data, job_description="We need cutting-edge solutions"
         )
-        assert "robust" not in [r.lower() for r in removed]
+        assert "cutting-edge" not in [r.lower() for r in removed]
+        assert cleaned["summary"] == "Built cutting-edge microservices"
 
     def test_replaces_with_alternatives(self, sample_resume):
         data = copy.deepcopy(sample_resume)
@@ -262,8 +264,8 @@ class TestRemoveAiPhrasesKeepsOwnWords:
     """The scrub targets phrases the AI introduced, not the candidate's own wording."""
 
     def test_phrases_in_the_master_are_kept(self):
-        data = {"summary": "Built a scalable gateway with stakeholders."}
-        master_text = "Built a scalable gateway, collaborating with stakeholders."
+        data = {"summary": "Built a cutting-edge gateway with synergies."}
+        master_text = "Built a cutting-edge gateway, finding synergies."
 
         cleaned, removed = remove_ai_phrases(data, protected_text=master_text)
 
@@ -271,16 +273,16 @@ class TestRemoveAiPhrasesKeepsOwnWords:
         assert removed == []
 
     def test_phrases_the_ai_added_are_still_scrubbed(self):
-        data = {"summary": "Spearheaded a scalable gateway."}
-        master_text = "Built a scalable gateway."
+        data = {"summary": "Spearheaded a cutting-edge gateway."}
+        master_text = "Built a cutting-edge gateway."
 
         cleaned, removed = remove_ai_phrases(data, protected_text=master_text)
 
-        assert cleaned["summary"] == "Led a scalable gateway."
+        assert cleaned["summary"] == "Led a cutting-edge gateway."
         assert [r.lower() for r in removed] == ["spearheaded"]
 
     def test_matches_whole_words_only(self):
-        data = {"summary": "Improved robustness of the pipeline."}
+        data = {"summary": "Improved proactiveness of the team."}
 
         cleaned, removed = remove_ai_phrases(data)
 
@@ -288,8 +290,8 @@ class TestRemoveAiPhrasesKeepsOwnWords:
         assert removed == []
 
     def test_plural_of_a_phrase_is_still_matched(self):
-        cleaned, _ = remove_ai_phrases({"summary": "Worked with stakeholders daily."})
-        assert cleaned["summary"] == "Worked with team members daily."
+        cleaned, _ = remove_ai_phrases({"summary": "Shipped two game-changers."})
+        assert cleaned["summary"] == "Shipped two innovations."
 
     def test_plural_of_a_removed_phrase_leaves_no_stray_s(self):
         cleaned, _ = remove_ai_phrases(
@@ -311,8 +313,8 @@ class TestRemoveAiPhrasesKeepsOwnWords:
         assert cleaned["summary"] == "Backed"
 
     def test_article_follows_the_replacement(self):
-        cleaned, _ = remove_ai_phrases({"summary": "Built a scalable API."})
-        assert cleaned["summary"] == "Built an expandable API."
+        cleaned, _ = remove_ai_phrases({"summary": "Built a game-changing API."})
+        assert cleaned["summary"] == "Built an innovative API."
 
     def test_dashes_are_still_replaced(self):
         cleaned, _ = remove_ai_phrases({"summary": "APIs\u2014fast ones"})
@@ -320,8 +322,8 @@ class TestRemoveAiPhrasesKeepsOwnWords:
 
     @pytest.mark.asyncio
     async def test_refine_resume_protects_the_masters_wording(self):
-        master = {"summary": "Built a scalable gateway with stakeholders."}
-        tailored = {"summary": "Built a scalable gateway with stakeholders."}
+        master = {"summary": "Built a cutting-edge gateway with synergies."}
+        tailored = {"summary": "Built a cutting-edge gateway with synergies."}
 
         result = await refine_resume(
             initial_tailored=tailored,
@@ -777,3 +779,158 @@ class TestPreserveDescriptionStyles:
         from app.prompts.refinement import KEYWORD_INJECTION_PROMPT
 
         assert "descriptionStyles" in KEYWORD_INJECTION_PROMPT
+
+
+class TestReplacementsKeepMeaning:
+    """The scrub swaps style, never meaning."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Presented the roadmap to executive stakeholders.",
+            "Built a scalable ingestion service.",
+            "Wrote robust retry logic.",
+        ],
+    )
+    def test_words_with_a_real_meaning_are_left_alone(self, text: str) -> None:
+        cleaned, removed = remove_ai_phrases({"summary": text})
+        assert cleaned["summary"] == text
+        assert removed == []
+
+    def test_facilitated_does_not_become_a_weak_opener(self) -> None:
+        cleaned, _ = remove_ai_phrases({"summary": "Facilitated weekly design reviews"})
+        assert cleaned["summary"] == "Ran weekly design reviews"
+
+
+class TestKeepLinesWithoutNewKeywords:
+    """Keyword injection may only change the lines it puts a keyword into."""
+
+    @staticmethod
+    def _resume(summary: str, rows: list[str]) -> dict[str, Any]:
+        return {
+            "summary": summary,
+            "workExperience": [
+                {
+                    "company": "Acme",
+                    "description": rows,
+                    "descriptionStyles": ["bullet"] * len(rows),
+                }
+            ],
+        }
+
+    def test_reworded_lines_without_a_keyword_are_restored(self) -> None:
+        before = self._resume(
+            "Backend developer.", ["Ran the on-call rota", "Wrote reports"]
+        )
+        after = self._resume(
+            "Results-driven backend professional.",
+            ["Owned incident response operations", "Wrote reports in SQL"],
+        )
+
+        result = keep_lines_without_new_keywords(before, after, ["SQL"])
+
+        assert result["summary"] == "Backend developer."
+        assert result["workExperience"][0]["description"] == [
+            "Ran the on-call rota",
+            "Wrote reports in SQL",
+        ]
+
+    def test_a_changed_row_count_restores_the_whole_list(self) -> None:
+        before = self._resume("Dev.", ["Wrote reports"])
+        after = self._resume("Dev.", ["Wrote reports in SQL", "Invented a bullet"])
+
+        result = keep_lines_without_new_keywords(before, after, ["SQL"])
+
+        entry = result["workExperience"][0]
+        assert entry["description"] == ["Wrote reports"]
+        assert entry["descriptionStyles"] == ["bullet"]
+
+    def test_does_not_mutate_input(self) -> None:
+        before = self._resume("Dev.", ["Wrote reports"])
+        after = self._resume("Senior dev.", ["Wrote reports"])
+        after_copy = copy.deepcopy(after)
+
+        keep_lines_without_new_keywords(before, after, ["SQL"])
+
+        assert after == after_copy
+
+    @pytest.mark.asyncio
+    async def test_refine_resume_drops_unrelated_rewrites_from_injection(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        master = self._resume("Backend developer.", ["Wrote reports in SQL"])
+        tailored = self._resume("Backend developer.", ["Wrote reports"])
+        injected = self._resume(
+            "Results-driven backend professional.", ["Wrote reports in SQL"]
+        )
+        monkeypatch.setattr(
+            "app.services.refiner.inject_keywords", AsyncMock(return_value=injected)
+        )
+
+        result = await refine_resume(
+            initial_tailored=tailored,
+            master_resume=master,
+            job_description="SQL reporting role",
+            job_keywords={"required_skills": ["SQL"]},
+            config=RefinementConfig(
+                enable_ai_phrase_removal=False, enable_master_alignment_check=False
+            ),
+        )
+
+        assert result.refined_data["summary"] == "Backend developer."
+        assert result.refined_data["workExperience"][0]["description"] == [
+            "Wrote reports in SQL"
+        ]
+
+
+def test_keyword_gaps_keep_posting_order() -> None:
+    keywords = {
+        "required_skills": ["Python", "SQL"],
+        "preferred_skills": ["Docker", "Python"],
+        "keywords": ["Airflow", "dbt", "Kafka", "Spark"],
+    }
+    master = {"summary": "Python SQL Docker Airflow dbt Kafka Spark"}
+
+    gaps = analyze_keyword_gaps(keywords, {"summary": ""}, master)
+
+    assert gaps.injectable_keywords == [
+        "Python",
+        "SQL",
+        "Docker",
+        "Airflow",
+        "dbt",
+        "Kafka",
+        "Spark",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("prompt_id", "injects"),
+    [("nudge", False), ("keywords", True), ("full", True), ("heavy", True)],
+)
+def test_light_nudge_skips_keyword_injection(prompt_id: str, injects: bool) -> None:
+    from app.routers.resumes import _refinement_config
+
+    assert _refinement_config(prompt_id).enable_keyword_injection is injects
+
+
+def test_keep_lines_pairs_reordered_entries_by_identity() -> None:
+    before = {
+        "workExperience": [
+            {"id": 1, "description": ["Wrote reports", "Ran standups"]},
+            {"id": 2, "description": ["Led migrations"]},
+        ]
+    }
+    after = {
+        "workExperience": [
+            {"id": 2, "description": ["Owned migration strategy"]},
+            {"id": 1, "description": ["Wrote reports in SQL", "Ran standups"]},
+        ]
+    }
+
+    result = keep_lines_without_new_keywords(before, after, ["SQL"])
+
+    assert result["workExperience"] == [
+        {"id": 2, "description": ["Led migrations"]},
+        {"id": 1, "description": ["Wrote reports in SQL", "Ran standups"]},
+    ]

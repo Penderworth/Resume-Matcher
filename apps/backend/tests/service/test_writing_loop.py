@@ -239,3 +239,52 @@ async def test_a_rewrite_with_a_shifted_path_is_matched_by_its_original() -> Non
         PLAIN,
     ]
     assert result.report.rewritten_paths == ["workExperience[0].description[0]"]
+
+
+@pytest.mark.asyncio
+async def test_lines_in_the_candidates_own_words_are_not_rewritten() -> None:
+    """Outside Heavy rewrite, a line copied from the source is critiqued only."""
+    llm = _llm(
+        {
+            "bullets": [
+                {
+                    "path": "workExperience[0].description[1]",
+                    "no_outcome": True,
+                    "weak_opener": False,
+                    "note": "Say who used the page.",
+                }
+            ]
+        },
+        {"changes": []},
+    )
+    source = _resume()
+    tailored = _resume()
+    tailored["workExperience"][0]["description"][0] = (
+        "Responsible for moving 12 services to Kubernetes"
+    )
+
+    with patch("app.services.writing_loop.complete_json", llm):
+        result = await run_writing_loop(
+            tailored, language="en", keep_original_lines=source
+        )
+
+    # The AI-changed line is still sent for rewrite; the untouched one is not.
+    rewrite_prompt = llm.await_args_list[1].kwargs["prompt"]
+    assert "Responsible for moving 12 services" in rewrite_prompt
+    assert PLAIN not in rewrite_prompt.split("Lines to rewrite")[1]
+    assert result.data["workExperience"][0]["description"][1] == PLAIN
+    assert [n.path for n in result.report.critic_notes] == [
+        "workExperience[0].description[1]"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_no_rewrite_call_when_every_flagged_line_is_the_candidates() -> None:
+    llm = _llm({"bullets": []})
+    with patch("app.services.writing_loop.complete_json", llm):
+        result = await run_writing_loop(
+            _resume(), language="en", keep_original_lines=_resume()
+        )
+
+    assert llm.await_count == 1
+    assert result.data == _resume()

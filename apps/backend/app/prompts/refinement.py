@@ -32,13 +32,10 @@ AI_PHRASE_BLACKLIST: set[str] = {
     "disruptive",
     "disruptor",
     "holistic",
-    "robust",
-    "scalable",
     "actionable",
     "impactful",
     "proactive",
     "proactively",
-    "stakeholder",
     "deliverables",
     "bandwidth",
     "circle back",
@@ -83,7 +80,7 @@ AI_PHRASE_REPLACEMENTS: dict[str, str] = {
     "envisioned": "planned",
     "effectuated": "completed",
     "endeavored": "worked",
-    "facilitated": "helped",
+    "facilitated": "ran",
     "utilized": "used",
     # Buzzword replacements
     "synergy": "collaboration",
@@ -98,13 +95,10 @@ AI_PHRASE_REPLACEMENTS: dict[str, str] = {
     "game-changing": "innovative",
     "disruptive": "innovative",
     "holistic": "comprehensive",
-    "robust": "strong",
-    "scalable": "expandable",
     "actionable": "practical",
     "impactful": "effective",
     "proactive": "active",
     "proactively": "actively",
-    "stakeholder": "team member",
     "deliverables": "outputs",
     "bandwidth": "capacity",
     "circle back": "follow up",
@@ -135,15 +129,15 @@ AI_PHRASE_REPLACEMENTS: dict[str, str] = {
 
 
 # Prompt for injecting missing keywords into a resume
-KEYWORD_INJECTION_PROMPT = """Inject the following keywords into this resume by reframing the candidate's existing experience in the job description's language. Target EVERY section (summary, work experience, projects, technical skills) by default.
+KEYWORD_INJECTION_PROMPT = """Work the following keywords back into this resume. Each one appears in the candidate's master resume but is missing from the current tailored version.
 
 CRITICAL RULES:
-1. Only reframe with keywords the master resume substantively supports (e.g., if the master shows "used Python for data analysis", surface "Python" and "data analysis" language)
+1. Only use keywords the master resume substantively supports (e.g., if the master shows "used Python for data analysis", surface "Python" and "data analysis")
 2. Do NOT add skills, technologies, or certifications not in the master resume
 3. Rephrase existing bullet points and content to include keywords - do not invent new content, metrics, or work history
 4. Maintain the exact same JSON structure
 5. Do not use em-dashes (—) or their variants (---, --)
-6. Make keyword incorporation the DEFAULT across all content sections, not an optional enhancement
+6. Change only the few lines where a keyword fits (the summary, a bullet, or the skills list). Copy every other line exactly as it is, and keep the candidate's own wording in the lines you change
 7. Preserve descriptionStyles arrays and keep them aligned one-to-one with description arrays
 
 Keywords to inject (only if supported by master resume):

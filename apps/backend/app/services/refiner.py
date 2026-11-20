@@ -116,6 +116,9 @@ async def refine_resume(
                     master_resume,
                     job_description,
                 )
+                candidate = keep_lines_without_new_keywords(
+                    before, candidate, keyword_analysis.injectable_keywords
+                )
                 current = finalize_ai_resume(
                     initial_tailored,
                     candidate,
@@ -234,10 +237,15 @@ def analyze_keyword_gaps(
     master_text = _extract_all_text(master).lower()
 
     # Get all keywords from JD
-    all_jd_keywords: set[str] = set()
-    all_jd_keywords.update(jd_keywords.get("required_skills", []))
-    all_jd_keywords.update(jd_keywords.get("preferred_skills", []))
-    all_jd_keywords.update(jd_keywords.get("keywords", []))
+    # A dict, not a set: keeps posting order so the injection prompt and the
+    # reported keywords are the same on every run.
+    all_jd_keywords: dict[str, None] = dict.fromkeys(
+        [
+            *jd_keywords.get("required_skills", []),
+            *jd_keywords.get("preferred_skills", []),
+            *jd_keywords.get("keywords", []),
+        ]
+    )
 
     # Find missing keywords
     missing: list[str] = []
@@ -713,6 +721,78 @@ async def inject_keywords(
     except Exception as e:
         logger.warning("Keyword injection failed: %s", e)
         return tailored
+
+
+def _entry_key(entry: dict[str, Any]) -> tuple[Any, ...]:
+    """Identity of a work, project or education entry: its id, else its names."""
+    if entry.get("id") is not None:
+        return ("id", entry["id"])
+    return tuple(
+        entry.get(field)
+        for field in ("company", "title", "name", "institution", "degree", "years")
+    )
+
+
+def keep_lines_without_new_keywords(
+    before: dict[str, Any],
+    after: dict[str, Any],
+    keywords: list[str],
+) -> dict[str, Any]:
+    """Undo keyword-injection edits to lines that gained none of ``keywords``.
+
+    The injection writer returns a whole resume, so it can reword lines that
+    have nothing to do with the missing keywords. Those rewrites only move the
+    text away from the candidate's own voice, so each summary, bullet or
+    education line that changed without gaining a keyword goes back to
+    ``before``. A description list whose length changed goes back whole, since
+    its rows can no longer be paired.
+    """
+    result = _deep_copy(after)
+
+    def gained_keyword(old: str, new: str) -> bool:
+        return any(
+            keyword_in_text(k, new) and not keyword_in_text(k, old) for k in keywords
+        )
+
+    def restore_text(old: Any, new: Any) -> Any:
+        if isinstance(old, str) and isinstance(new, str) and old != new:
+            return new if gained_keyword(old, new) else old
+        return new
+
+    if "summary" in before and "summary" in result:
+        result["summary"] = restore_text(before["summary"], result["summary"])
+
+    for section in ("workExperience", "personalProjects", "education"):
+        old_entries = before.get(section)
+        new_entries = result.get(section)
+        if not isinstance(old_entries, list) or not isinstance(new_entries, list):
+            continue
+        # Pair entries by identity, not position: the writer may reorder them.
+        old_by_key = {
+            _entry_key(entry): entry for entry in old_entries if isinstance(entry, dict)
+        }
+        for new_entry in new_entries:
+            if not isinstance(new_entry, dict):
+                continue
+            old_entry = old_by_key.get(_entry_key(new_entry))
+            if old_entry is None:
+                continue
+            old_desc = old_entry.get("description")
+            new_desc = new_entry.get("description")
+            if isinstance(old_desc, list) and isinstance(new_desc, list):
+                if len(old_desc) != len(new_desc):
+                    new_entry["description"] = copy.deepcopy(old_desc)
+                    if "descriptionStyles" in old_entry:
+                        new_entry["descriptionStyles"] = copy.deepcopy(
+                            old_entry["descriptionStyles"]
+                        )
+                    continue
+                new_entry["description"] = [
+                    restore_text(o, n) for o, n in zip(old_desc, new_desc)
+                ]
+            else:
+                new_entry["description"] = restore_text(old_desc, new_desc)
+    return result
 
 
 def fix_alignment_violations(

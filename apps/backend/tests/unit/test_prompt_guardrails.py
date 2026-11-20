@@ -1,7 +1,9 @@
 """Content guards on the tailoring prompts.
 
 Two invariants this locks:
-1. JD-keyword incorporation is the DEFAULT across sections (the maintainer goal).
+1. Whole-resume reframing in the JD's language is the DEFAULT only for Full
+   tailor and Heavy rewrite; Light nudge and Keyword enhance keep the
+   candidate's own wording.
 2. The anti-fabrication clauses stay present. Deterministic final-output
    preservation handles structural loss and unsupported metrics, while weakly
    grounded narrative is held for explicit review. These prompt clauses remain
@@ -17,19 +19,31 @@ from app.prompts.refinement import KEYWORD_INJECTION_PROMPT
 from app.prompts.templates import (
     COVER_LETTER_PROMPT,
     DIFF_IMPROVE_PROMPT,
+    DIFF_STRATEGY_INSTRUCTIONS,
     INTERVIEW_PREP_PROMPT,
 )
 from app.services.cover_letter import generate_cover_letter
 
 
-class TestJdIncorporationIsDefault:
-    def test_diff_prompt_reframes_by_default(self):
-        assert "By DEFAULT" in DIFF_IMPROVE_PROMPT
-        assert "reframe" in DIFF_IMPROVE_PROMPT.lower()
+class TestJdReframingFollowsTheStrategy:
+    @pytest.mark.parametrize("strategy", ["full", "heavy"])
+    def test_full_and_heavy_reframe_by_default(self, strategy: str):
+        instruction = DIFF_STRATEGY_INSTRUCTIONS[strategy]
+        assert "By DEFAULT" in instruction
+        assert "reframe" in instruction.lower()
 
-    def test_keyword_injection_targets_every_section_by_default(self):
-        assert "EVERY section" in KEYWORD_INJECTION_PROMPT
-        assert "DEFAULT" in KEYWORD_INJECTION_PROMPT
+    @pytest.mark.parametrize("strategy", ["nudge", "keywords"])
+    def test_light_strategies_do_not_reframe_everything(self, strategy: str):
+        assert "reframe" not in DIFF_STRATEGY_INSTRUCTIONS[strategy].lower()
+        # nor may the shared prompt reframe on its own, behind the strategy's back
+        assert "reframe" not in DIFF_IMPROVE_PROMPT.lower()
+
+    def test_diff_prompt_keeps_the_candidates_voice(self):
+        assert "own voice and wording" in DIFF_IMPROVE_PROMPT
+
+    def test_keyword_injection_touches_only_lines_that_need_a_keyword(self):
+        assert "EVERY section" not in KEYWORD_INJECTION_PROMPT
+        assert "Copy every other line exactly" in KEYWORD_INJECTION_PROMPT
 
     def test_cover_letter_reframes_in_jd_terminology(self):
         assert "terminology" in COVER_LETTER_PROMPT.lower()
@@ -123,10 +137,12 @@ class TestCoverLetterWritingApproach:
 
 class TestAntiFabricationClausesPresent:
     def test_diff_prompt_keeps_no_invented_work_clauses(self):
-        # rule 11's reframe permission must ship WITH its anti-fabrication clause
-        assert (
-            "Do NOT add new work, metrics, or responsibilities" in DIFF_IMPROVE_PROMPT
-        )
+        # the reframe permission must ship WITH its anti-fabrication clause
+        for strategy in ("full", "heavy"):
+            assert (
+                "Do NOT add new work, metrics, or responsibilities"
+                in DIFF_STRATEGY_INSTRUCTIONS[strategy]
+            )
         # rule 2 must remain
         assert (
             "Do not invent metrics or achievements not supported by the original resume"
