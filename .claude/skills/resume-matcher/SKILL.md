@@ -102,13 +102,23 @@ With several masters (up to 5, e.g. one per career track), `list_resumes` shows 
 
 ## 3. Tailor (per job)
 
-Job descriptions come pasted in chat, or as `.md`/`.txt` files in `jobs/` (ignore `jobs/README.md` and the `jobs/done/` and `jobs/.work/` folders). For each job:
+Job descriptions come pasted in chat, as a URL, or as `.md`/`.txt` files in `jobs/` (ignore `jobs/README.md` and the `jobs/done/` and `jobs/.work/` folders). For each job:
 
 1. **Add the job.** Read it and extract the keywords, then:
    `add_job job_description=@/abs/path/jobs/acme.md company="Acme" role="Platform Engineer" keywords:=@/abs/path/jobs/.work/acme-keywords.json`
    The keywords object has `required_skills`, `preferred_skills`, `experience_requirements`, `education_requirements`, `key_responsibilities` and `keywords` (lists of short strings); company and role go in the `company` and `role` arguments. A job pasted in chat is saved to `jobs/.work/<company>.md` first (scratch, not the batch); files the user saved in `jobs/` are the batch.
+   **A job URL:** open it in the built-in browser and read it with `get_page_text` (career sites such as Google and Amazon work this way). If the page shows a bot check or login wall (Indeed's Cloudflare page, for one), stop: never try to get past it. Ask the user to paste the description or save it in `jobs/`, with the company and role title. Save the text you read to `jobs/.work/<company>.md` and drop pay, benefits and legal boilerplate.
 2. **Read the source.** `get_resume resume_id=<master id>`. Start from its `resume_data` exactly as returned, including `sectionMeta` and `customSections`; a copy from anywhere else fails validation.
-3. **Write the tailored version** by the rules below.
+3. **Pick a tailoring level, then write the tailored version** by the rules below. The levels are the app's own, and the user's wording picks one ("light touch", "just keywords", "rewrite it"). With no preference, use **Keyword enhance**, the app's default, and tell the user which level you ran:
+
+   | Level | What you change |
+   |---|---|
+   | Light nudge | Minimal edits, only where an existing line clearly matches the job. Do not work missing keywords in. Critique the writing, never rewrite it |
+   | Keyword enhance (default) | Work in missing keywords the master supports, in the few lines where each fits: the summary, a bullet or the skills list. Copy every other line exactly, and keep the candidate's own wording in the lines you change |
+   | Full tailor | Reframe the summary and every description in the job's wording where the source already shows that experience |
+   | Heavy rewrite | Rewrite every bullet as Challenge, Action, Result and write a new summary, keeping every fact. You may reorder bullets within an entry. Tell the user to review every line |
+
+   At every level, leave a line unchanged when it gains no job keyword, and never swap plain words for corporate jargon.
 4. **Save and check:** `tailor_and_verify @/abs/path/jobs/.work/acme-tailor.json` with `{"source_resume_id", "job_id", "resume_data", "title": "<Role> @ <Company>"}`. It validates, saves a new resume (the master is untouched), renders the PDF, parse-checks it, scores it and adds an Applied card to the tracker. Call it **once per job**: every successful call adds another resume and tracker card, so fix things afterwards with `update_resume`.
    - The result is long. The fields you need: `saved`, `resume.resume_id`, `score.overall_score`, `score.missing_keywords`, `page_count` and `issues` (`verify_resume` returns the same `score`, `page_count` and `issues`).
    - `saved: false`: nothing was written. Read `validation.violations`, fix them (or adopt `validation.repaired_resume_data`) and call it again.
@@ -126,9 +136,13 @@ Job descriptions come pasted in chat, or as `.md`/`.txt` files in `jobs/` (ignor
    | `render_failed` | The web app is not running at the URL in `render_error`: start it |
 
    Edit with `update_resume resume_id=<id> resume_data:=@…` (it replaces the whole resume, so start from `get_resume`), then `recalculate_ats_score resume_id=<id>`.
+
+   **Skills pass (every job).** After the first save, do this with one `update_resume`, then `verify_resume`:
+   1. Rename skills the resume already supports to the job's exact wording, because the score matches phrases (`Git` to `Git (version control)`, `API documentation` to `API and developer documentation`). Add a skill only when the source shows it, such as "Technical writing" for a technical writer.
+   2. Cut the section to the 10 to 13 skills that fit this job, and drop any skill a bullet already names (tools, products, protocols). Keep a skill the posting names even if a bullet mentions it. This overrides the usual "never remove a skill" for this fork, and it often takes a resume down a page.
 6. **Run two writing rounds.** The app's own tailoring critiques and rewrites once; you have no API cost, so do it twice. Each round:
    1. Critique the summary and every bullet against the writing rubric below, together with the `writing.findings` that `verify_resume` returned.
-   2. Rewrite only the lines that break the rubric. Every number, name, tool and skill of the original line stays; add none. A line with no number gets its outcome or scope from what the line already says; if a real number would help, ask the user instead of guessing.
+   2. Rewrite only the lines that break the rubric, and outside Heavy rewrite only lines that are not still worded exactly as in the source resume. A line still in the candidate's own wording gets a note to the user, never a rewrite; at Light nudge, critique only and rewrite nothing. Every number, name, tool and skill of the original line stays; add none. A line with no number gets its outcome or scope from what the line already says; if a real number would help, ask the user instead of guessing.
    3. `update_resume`, then `verify_resume`. `writing.score` should rise and `weak_writing` should clear.
 7. **Batch from `jobs/`:** after each job, move its file to `jobs/done/` so a rerun skips it.
 
@@ -153,15 +167,17 @@ These are the rules the app's own tailoring follows, and the validator enforces 
 
 - Keep `personalInfo`, employers, job titles, locations, dates (`years`, copied exactly, months included), the number of entries and the number of bullets.
 - Never add a skill, tool, technology, certification, employer, metric or responsibility the source does not contain. Never raise seniority.
-- Rephrase existing bullets to use the job's wording where the source already shows that experience. Reorder skills by relevance, but never remove one.
-- Rewrite the summary for the role from facts already in the resume.
+- At Full tailor and Heavy rewrite, rephrase existing bullets to use the job's wording where the source already shows that experience. At Light nudge and Keyword enhance, keep the candidate's own voice and change a line only to work in a keyword it already supports. Skills follow the "Skills pass" in step 5 instead of the usual keep-everything rule.
+- Rewrite the summary for the role from facts already in the resume (not at Light nudge, where only a clear match changes it).
+- Plain words with a real meaning ("stakeholder", "scalable", "robust") stay as the candidate wrote them.
 - Write in the resume's language. No em dashes. Avoid stock phrases such as "spearheaded", "leveraged", "orchestrated", "utilized", "synergy", "cutting-edge" and "results-driven".
+- Never write "troubleshot" in a resume, cover letter or outreach message. Use "diagnosed", "debugged", "resolved" or "worked through ... problems". "Troubleshooting" as a noun or skill is fine. Check the summary and bullets before every save.
 - If the job needs something the user has not shown, say so; do not paper over it. `score.missing_keywords` lists what the resume does not support: report those to the user as gaps they can add in the editor if they really have them. A low score from honest gaps is the right result.
 - The `date_consistency` part of the score is low when the source mixes date formats (`Mar 2022 - Present` beside `2015 - 2019`). Keep the dates as written and tell the user they can make the formats match in their master resume.
 
 ## 4. Hand off to the UI
 
-When done, give the user a short table: role and company, ATS score (`score.overall_score`), pages, remaining issues and gaps, and the link `http://localhost:3000/builder?id=<resume_id>`. Then tell them:
+When done, give the user a short table: role and company, ATS score (`score.overall_score`), pages, remaining issues and gaps, and the link `http://localhost:3000/builder?id=<resume_id>`. Under it, add a **Gaps and mismatches** line, always: what the posting asks for that the resume cannot support (from `score.missing_keywords`), and any hard requirement the user may miss, such as a degree level (compare the posting's degree and years of experience against the education section and the dates) or a location. Say it plainly and do not paper over it. Then tell them:
 
 - The dashboard lists every resume: <http://localhost:3000/dashboard>. Open pages update on their own within a few seconds of each save, so there is no need to reload.
 - In the editor they can change any text, section order, template and formatting. Changes save automatically, and **Download** exports the PDF.
@@ -175,7 +191,7 @@ The app's AI buttons hand these prompts to you:
 
 | Request | Tools |
 |---|---|
-| Cover letter | `get_resume_job resume_id=<id>`, write it like the app's default: under one page, 200 to 300 words in 3 or 4 paragraphs (a hook tied to one detail of the job, two or three matching examples from the resume, why this company using what the job description says, a specific close). Greet a named person only if the job names one, else "Dear Hiring Manager"; use only facts from the resume and the job description, `set_cover_letter resume_id=<id> content=@…` |
+| Cover letter | First ask where it is going if the user has not said: a specific job, or a general careers profile (then keep it role-neutral and name no team or product). Before writing, read the user's past application answers in `~/Projects/career/applications` and load the `my-writing-style` skill if it is installed, and write in that voice: plain, first person, concrete, an Oxford comma, and no greeting or sign-off unless the user asks for one (then greet a named person only if the job names one, else "Dear Hiring Manager"). Under one page, 200 to 300 words in 3 or 4 paragraphs (a hook tied to one detail of the job, two or three matching examples from the resume, why this company using what the job description says, a specific close). Use only facts from the resume, the job description and those past answers; state a real gap in one plain sentence instead of skipping it. If the user says the site only allows pasting, give the letter as a copyable block and skip `set_cover_letter`; otherwise `set_cover_letter resume_id=<id> content=@…`. Afterwards ask what works and what is off |
 | Outreach message | Same, 70 to 100 words, opening with something specific from the job, then `set_outreach_message` |
 | Enhance a resume | Ask the user about missing results, numbers and tools; then `get_resume`, edit, `update_resume`. Add only what they told you |
 | Rewrite parts | Show the user the changes first, then `update_resume` |
