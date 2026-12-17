@@ -87,8 +87,8 @@ export default async function PrintCoverLetterPage({ params, searchParams }: Pag
   }
   const { coverLetter, personalInfo } = coverLetterData;
 
-  // Standard cover letter margins
-  const margins = { top: 25, right: 25, bottom: 25, left: 25 };
+  // Inner padding on top of the 10mm PDF page margin (17.5mm total per side)
+  const margins = { top: 7.5, right: 7.5, bottom: 7.5, left: 7.5 };
 
   // Get today's date formatted
   // oxlint-disable-next-line react/purity -- server component, rendered once per request
@@ -111,7 +111,8 @@ export default async function PrintCoverLetterPage({ params, searchParams }: Pag
       className="cover-letter-print bg-white"
       style={{
         width: `${pageDims.width}mm`,
-        minHeight: `${pageDims.height}mm`,
+        // Stay inside the 10mm PDF margins top and bottom so a short letter fits on one page
+        minHeight: `${pageDims.height - 20}mm`,
         padding: `${margins.top}mm ${margins.right}mm ${margins.bottom}mm ${margins.left}mm`,
         boxSizing: 'border-box',
         fontFamily: 'Georgia, serif',
@@ -173,7 +174,7 @@ export default async function PrintCoverLetterPage({ params, searchParams }: Pag
             <p
               key={idx}
               style={{
-                fontSize: '11pt',
+                fontSize: '10pt',
                 margin: '0 0 4mm 0',
                 textAlign: 'justify',
               }}
@@ -182,7 +183,7 @@ export default async function PrintCoverLetterPage({ params, searchParams }: Pag
             </p>
           ))
         ) : (
-          <p style={{ fontSize: '11pt', color: '#999' }}>
+          <p style={{ fontSize: '10pt', color: '#999' }}>
             {translate(locale, 'coverLetter.print.emptyContent')}
           </p>
         )}

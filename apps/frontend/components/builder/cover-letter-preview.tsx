@@ -78,7 +78,7 @@ export function CoverLetterPreview({
         <div className="space-y-4">
           {paragraphs.length > 0 ? (
             paragraphs.map((para, idx) => (
-              <p key={idx} className="font-serif text-base leading-relaxed text-ink-soft">
+              <p key={idx} className="font-serif text-[10pt] leading-relaxed text-ink-soft">
                 {para}
               </p>
             ))
